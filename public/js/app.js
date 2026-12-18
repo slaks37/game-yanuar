@@ -1228,6 +1228,7 @@ async function submitGameAction(action, payload = {}) {
       if ([403, 404, 409].includes(res.status)) syncCurrentRoom();
       return;
     }
+    if (Number.isFinite(res.serverTime)) app.serverClockOffset = res.serverTime - Date.now();
     app.selectedCardIds.clear();
     applyGameSnapshot(res);
   } finally {

@@ -138,11 +138,10 @@ async function triggerBotChatReplyIfNeeded(roomId, senderName, userMessage) {
       gameContext = `Mode: ${g.mode}, Status: ${g.status || ''}`;
     }
 
-    lastBotChatAt.set(roomId, now);
-
     const reply = await generateChatReply(botName, senderName, userMessage, gameContext);
     if (!reply) return;
 
+    lastBotChatAt.set(roomId, Date.now());
     await recordRoomEvent(roomId, 'CHAT', {
       playerId: selectedBot.player_id,
       sender: botName,
@@ -165,11 +164,10 @@ async function triggerBotMoveReaction(roomId, botPlayer, mode, action, comboLabe
     const chance = isFinished ? 1.0 : (isAgnes ? 0.7 : 0.35);
     if (Math.random() > chance) return;
 
-    lastMoveCommentAt.set(roomId, now);
-
     const comment = await generateMoveCommentary(botPlayer.name, mode, action, comboLabel, isFinished);
     if (!comment) return;
 
+    lastMoveCommentAt.set(roomId, Date.now());
     await recordRoomEvent(roomId, 'CHAT', {
       playerId: botPlayer.playerId || `bot_${botPlayer.id}`,
       sender: botPlayer.name,
@@ -998,15 +996,15 @@ app.post('/api/events/:roomId/chat', async (req, res) => {
     const trimmed = typeof message === 'string' ? message.trim() : '';
     if (!trimmed || trimmed.length > 300) throw new RoomError(400, 'Pesan harus berisi 1–300 karakter.');
 
-    const sender = await changeRoom(req.params.roomId, async (room, sql, emit) => {
+    const { roomId, sender } = await changeRoom(req.params.roomId, async (room, sql, emit) => {
       const { name, avatar, seat } = await roomParticipant(room.id, playerId, sql);
       await sql('UPDATE rooms SET updated_at = NOW() WHERE id = $1', [room.id]);
       await emit('CHAT', { playerId, sender: name, avatar, message: trimmed, seat });
-      return name;
+      return { roomId: room.id, sender: name };
     });
 
+    if (process.env.AGNES_API_KEY) waitUntil(triggerBotChatReplyIfNeeded(roomId, sender, trimmed));
     res.json({ ok: true });
-    if (process.env.AGNES_API_KEY) waitUntil(triggerBotChatReplyIfNeeded(req.params.roomId, sender, trimmed));
   } catch (err) {
     roomError(res, err);
   }
